@@ -13166,5 +13166,18 @@
   "31967898788ac59d": "Depends on",
   "c84af77ebd768014": "Reviews",
   "9d1b64ff58511823": "Alternative to",
-  "655d742bd3780029": "Supports"
+  "655d742bd3780029": "Supports",
+  "c7b186446fdf89af": "Search workspace",
+  "a1ea7ec92a5c4382": "Unread response",
+  "82da43b7e07f2d27": "Choose a node",
+  "f79e4b7c064dff9b": "Relationship",
+  "3bffc17ff8e894fb": "Draft · Not started",
+  "bf4d01033f7754be": "Session unavailable",
+  "aed763efb0a6d555": "New thread",
+  "f510356291976f4f": "Undo",
+  "1316ecb961c016c8": "Redo",
+  "f2308757ebc94c9d": "Properties",
+  "3716d70b191ce957": "Connect to…",
+  "fca8bdf03b46cbe7": "Connections organize information. They never send messages or run agents.",
+  "c9d40fe3b91545c1": "Select a node or connection to inspect its properties."
 }

@@ -1,3 +1,5 @@
+import { observeResize } from "../../lib/observeResize";
+import { useWorkspaceHistory } from "./useWorkspaceHistory";
 import { openCommandPalette } from "../../commandPaletteBus";
 import { createContext, use } from "react";
 import { useWorkspaceBranches } from "./useWorkspaceBranches";
@@ -27,7 +29,7 @@ import {
 } from "lucide-react";
 import { ungroupNodes } from "./workspaceGraph";
 import { randomUUID } from "../../lib/utils";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate, Link } from "@tanstack/react-router";
 import { parseScopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
@@ -90,7 +92,11 @@ function WorkspaceCard({ id, data, type, selected }: NodeProps<WorkspaceNode>) {
             className={`ml-auto flex items-center gap-1.5 rounded px-1.5 py-0.5 ${executionColor}`}
           >
             <span className="size-1.5 rounded-full bg-current" />
-            {data.status}
+            {data.draftId ? (
+              <T>Draft · Not started</T>
+            ) : (
+              (data.status ?? <T>Session unavailable</T>)
+            )}
           </span>
         )}
       </div>
@@ -112,7 +118,7 @@ function WorkspaceCard({ id, data, type, selected }: NodeProps<WorkspaceNode>) {
             <div className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
               {data.text}
             </div>
-            <div className="mt-4 border-t pt-2.5 text-xs text-muted-foreground">
+            <div className="mt-2 text-xs text-muted-foreground">
               <div className="truncate font-mono text-3xs">{data.model}</div>
               <div className="mt-1 truncate">{data.repository?.split("/").slice(-2).join("/")}</div>
               <div className="mt-2 text-3xs opacity-70">{data.activity}</div>
@@ -227,9 +233,26 @@ export function Workspace({ children }: { children: ReactNode }) {
   const [managingWorkspace, setManagingWorkspace] = useState(false);
   const [deletePending, setDeletePending] = useState(false);
   const graph = useWorkspaceStore((state) => state.graphs[key]) ?? emptyGraph;
-  const updateGraph = useWorkspaceStore((state) => state.updateGraph);
-  const save = useWorkspaceStore((state) => state.save);
+  const history = useWorkspaceHistory(key);
+  /** Records an explicit organization edit before applying it. */
+  function updateGraph(
+    graphKey: string,
+    update: (graph: WorkspaceGraph) => WorkspaceGraph,
+    record = true,
+    coalesce = false,
+  ) {
+    if (record) history.checkpoint(coalesce);
+    useWorkspaceStore.getState().updateGraph(graphKey, update);
+  }
+  /** Records structural actions as separate undo steps. */
+  function save(graphKey: string, next: WorkspaceGraph) {
+    history.checkpoint();
+    useWorkspaceStore.getState().save(graphKey, next);
+  }
   const [search, setSearch] = useState("");
+  const [inspectorTab, setInspectorTab] = useState<"conversation" | "properties">("conversation");
+  const [connectionTarget, setConnectionTarget] = useState("");
+  const [connectionKind, setConnectionKind] = useState("related");
   const [inspector, setInspector] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
   const [inspectorWidth, setInspectorWidth] = useState(520);
@@ -238,6 +261,24 @@ export function Workspace({ children }: { children: ReactNode }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [flow, setFlow] = useState<ReactFlowInstance<WorkspaceNode, WorkspaceEdge> | null>(null);
   useWorkspaceDraftLifecycle(key, enabled && inspector);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reframes the selected card after the external React Flow viewport changes size
+  useEffect(() => {
+    if (!enabled || !inspector || !flow || !selected) return;
+    const element = document.querySelector('[aria-label="' + gt("Research canvas") + '"]');
+    if (!element) return;
+    let frame = 0;
+    const release = observeResize(element, () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const node = flow.getNode(selected);
+        if (node) void flow.fitView({ nodes: [node], maxZoom: 1, padding: 0.3 });
+      });
+    });
+    return () => {
+      release();
+      cancelAnimationFrame(frame);
+    };
+  }, [enabled, inspector, flow, selected, gt]);
   const navigate = useNavigate();
   const newThread = useNewThreadHandler();
   useWorkspaceBranches(key, graph, threads, enabled);
@@ -269,16 +310,23 @@ export function Workspace({ children }: { children: ReactNode }) {
   const selectedNode = graph.nodes.find(
     (node) => node.id === selected && !hiddenNodes.has(node.id),
   );
+  const threadsByKey = new Map(
+    threads.map((thread) => [`${thread.environmentId}:${thread.id}`, thread]),
+  );
+  const childrenByParent = new Map<string, typeof childThreads>();
+  for (const child of childThreads) {
+    if (!child.native) continue;
+    const family = childrenByParent.get(child.parentThreadKey) ?? [];
+    family.push(child);
+    childrenByParent.set(child.parentThreadKey, family);
+  }
+  const branchCounts = new Map<string, number>();
+  for (const edge of graph.edges)
+    if (edge.data?.lineage) branchCounts.set(edge.source, (branchCounts.get(edge.source) ?? 0) + 1);
   const nodes = graph.nodes.map((node) => {
-    const thread = threads.find(
-      (item) => `${item.environmentId}:${item.id}` === node.data.threadKey,
-    );
-    const native = childThreads.filter(
-      (child) => child.native && child.parentThreadKey === node.data.threadKey,
-    );
-    const childCount = graph.edges.filter(
-      (edge) => edge.source === node.id && edge.data?.lineage,
-    ).length;
+    const thread = node.data.threadKey ? threadsByKey.get(node.data.threadKey) : undefined;
+    const native = childrenByParent.get(node.data.threadKey ?? "") ?? [];
+    const childCount = branchCounts.get(node.id) ?? 0;
     return {
       ...node,
       hidden: hiddenNodes.has(node.id),
@@ -336,6 +384,7 @@ export function Workspace({ children }: { children: ReactNode }) {
   /** Uses the existing citation navigation to reveal the original source response. */
   function openFindingSource(source: AssistantCitation) {
     void navigate(assistantCitationNavigation(source, readThreadShell(source)));
+    setInspectorTab("conversation");
     setInspector(true);
   }
   /** Places a reference or note at the current canvas viewport. */
@@ -385,12 +434,17 @@ export function Workspace({ children }: { children: ReactNode }) {
       ],
     });
     setSelected(id);
+    if (type === "note") {
+      setInspector(true);
+      setInspectorTab("properties");
+    }
   }
   /** Opens local drafts through their draft route and persisted agents through their thread route. */
   function openAgent(node: WorkspaceNode) {
     if (node.type !== "agent") return;
     if (node.data.draftId) {
       void navigate({ to: "/draft/$draftId", params: { draftId: node.data.draftId } });
+      setInspectorTab("conversation");
       setInspector(true);
       return;
     }
@@ -439,7 +493,22 @@ export function Workspace({ children }: { children: ReactNode }) {
     setSelected(id);
   }
   return (
-    <div className="flex h-dvh min-w-0 flex-1 flex-col overflow-hidden">
+    <div
+      className="flex h-dvh min-w-0 flex-1 flex-col overflow-hidden"
+      onKeyDownCapture={(event) => {
+        const target = event.target;
+        if (
+          target instanceof HTMLElement &&
+          target.closest("input, textarea, [contenteditable=true]")
+        )
+          return;
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+          event.preventDefault();
+          if (event.shiftKey) history.redo();
+          else history.undo();
+        }
+      }}
+    >
       <div className="flex h-12 shrink-0 items-center gap-3 border-b bg-sidebar px-4">
         <Button size="sm" variant={enabled ? "secondary" : "ghost"} onClick={toggle}>
           <Layers3 className="size-3.5" />
@@ -474,26 +543,31 @@ export function Workspace({ children }: { children: ReactNode }) {
               hidden={!railOpen}
               className={
                 railOpen
-                  ? "flex w-60 shrink-0 flex-col gap-2 overflow-auto border-r bg-sidebar p-4"
+                  ? `flex w-60 shrink-0 flex-col gap-2 overflow-auto border-r bg-sidebar p-4 ${inspector ? "max-[1200px]:hidden" : ""}`
                   : "hidden"
               }
             >
               <span className="text-xs font-medium text-muted-foreground">
                 <T>Projects</T>
               </span>
-              {projects.map((item) => (
-                <Button
-                  key={`${item.environmentId}:${item.id}`}
-                  variant={item === project ? "secondary" : "ghost"}
-                  size="sm"
-                  onClick={() => {
-                    setProjectKey(`${item.environmentId}:${item.id}`);
-                    setSelected(null);
-                  }}
-                >
-                  {item.title}
-                </Button>
-              ))}
+              <select
+                aria-label={gt("Projects")}
+                className="rounded border bg-background px-2 py-1.5 text-sm"
+                value={scopeKey}
+                onChange={(event) => {
+                  setProjectKey(event.target.value);
+                  setSelected(null);
+                }}
+              >
+                {projects.map((item) => (
+                  <option
+                    key={`${item.environmentId}:${item.id}`}
+                    value={`${item.environmentId}:${item.id}`}
+                  >
+                    {item.title}
+                  </option>
+                ))}
+              </select>
               <div className="mt-5 flex items-center justify-between text-xs font-medium text-muted-foreground">
                 <span>
                   <T>Workspaces</T>
@@ -572,11 +646,33 @@ export function Workspace({ children }: { children: ReactNode }) {
                 <T>Conversations</T>
               </div>
               <Input
-                aria-label={gt("Find conversations")}
-                placeholder={gt("Find conversations")}
+                aria-label={gt("Search workspace")}
+                placeholder={gt("Search workspace")}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
+              {search &&
+                graph.nodes
+                  .filter((node) =>
+                    `${node.data.title} ${node.data.text}`
+                      .toLowerCase()
+                      .includes(search.toLowerCase()),
+                  )
+                  .map((node) => (
+                    <Button
+                      key={node.id}
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        void flow?.fitView({ nodes: [node], maxZoom: 1 });
+                        setSelected(node.id);
+                        setInspector(true);
+                        setInspectorTab("properties");
+                      }}
+                    >
+                      {node.data.title}
+                    </Button>
+                  ))}
               <span className="mt-3 text-xs font-medium text-muted-foreground">
                 <T>Needs attention</T> · {attention.length}
               </span>
@@ -590,10 +686,20 @@ export function Workspace({ children }: { children: ReactNode }) {
                       to: "/$environmentId/$threadId",
                       params: { environmentId: thread.environmentId, threadId: thread.id },
                     });
+                    setInspectorTab("conversation");
                     setInspector(true);
                   }}
                 >
-                  {thread.title}
+                  <span className="truncate">{thread.title}</span>
+                  <span className="text-xs text-warning">
+                    {thread.hasPendingApprovals
+                      ? gt("Approval required")
+                      : thread.hasPendingUserInput
+                        ? gt("Input required")
+                        : thread.runtime?.status === "failed"
+                          ? gt("Failed")
+                          : gt("Unread response")}
+                  </span>
                 </Button>
               ))}
               <span className="mt-3 text-xs font-medium text-muted-foreground">
@@ -641,6 +747,7 @@ export function Workspace({ children }: { children: ReactNode }) {
                   disabled={!project}
                   onClick={async () => {
                     if (project) {
+                      setInspectorTab("conversation");
                       const created = await newThread(
                         scopeProjectRef(project.environmentId, project.id),
                       );
@@ -708,6 +815,24 @@ export function Workspace({ children }: { children: ReactNode }) {
                   <T>Fit</T>
                 </Button>
               </div>
+              <div className="absolute bottom-3 left-14 z-10 flex gap-1">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!history.canUndo}
+                  onClick={history.undo}
+                >
+                  <T>Undo</T>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!history.canRedo}
+                  onClick={history.redo}
+                >
+                  <T>Redo</T>
+                </Button>
+              </div>
               <WorkspaceGraphContext value={key}>
                 <ReactFlow<WorkspaceNode, WorkspaceEdge>
                   key={key}
@@ -718,19 +843,28 @@ export function Workspace({ children }: { children: ReactNode }) {
                   onInit={setFlow}
                   {...(graph.viewport ? { defaultViewport: graph.viewport } : {})}
                   onMoveEnd={(_, viewport) =>
-                    updateGraph(key, (current) => ({ ...current, viewport }))
+                    updateGraph(key, (current) => ({ ...current, viewport }), false)
                   }
+                  onNodeDragStart={() => history.checkpoint()}
                   onNodesChange={(changes) =>
-                    updateGraph(key, (current) => ({
-                      ...current,
-                      nodes: applyNodeChanges(changes, current.nodes),
-                    }))
+                    updateGraph(
+                      key,
+                      (current) => ({
+                        ...current,
+                        nodes: applyNodeChanges(changes, current.nodes),
+                      }),
+                      changes.some((change) => change.type === "remove"),
+                    )
                   }
                   onEdgesChange={(changes) =>
-                    updateGraph(key, (current) => ({
-                      ...current,
-                      edges: applyEdgeChanges(changes, current.edges),
-                    }))
+                    updateGraph(
+                      key,
+                      (current) => ({
+                        ...current,
+                        edges: applyEdgeChanges(changes, current.edges),
+                      }),
+                      changes.some((change) => change.type === "remove"),
+                    )
                   }
                   onConnect={(connection) => {
                     const existing = graph.edges.find(
@@ -754,6 +888,8 @@ export function Workspace({ children }: { children: ReactNode }) {
                   onEdgeClick={(_, edge) => {
                     setSelected(null);
                     setSelectedEdge(edge.id);
+                    setInspector(true);
+                    setInspectorTab("properties");
                   }}
                   onPaneClick={() => {
                     setSelected(null);
@@ -762,6 +898,8 @@ export function Workspace({ children }: { children: ReactNode }) {
                   onNodeClick={(_, node) => {
                     setSelectedEdge(null);
                     setSelected(node.id);
+                    setInspector(true);
+                    setInspectorTab(node.type === "agent" ? "conversation" : "properties");
                     openAgent(node);
                   }}
                   onNodeDoubleClick={(_, node) => openAgent(node)}
@@ -789,47 +927,6 @@ export function Workspace({ children }: { children: ReactNode }) {
                   </div>
                 </div>
               )}
-              {(selectedNode || edgeDetails) && (
-                <div className="absolute bottom-3 right-3 z-10 max-h-[60%] w-72 overflow-auto rounded-lg border bg-card p-4 shadow-lg">
-                  {selectedNode && (
-                    <WorkspaceNodeDetails
-                      key={selectedNode.id}
-                      node={nodes.find((node) => node.id === selectedNode.id) ?? selectedNode}
-                      onChange={(data) =>
-                        updateGraph(key, (current) => ({
-                          ...current,
-                          nodes: current.nodes.map((node) =>
-                            node.id === selectedNode.id
-                              ? {
-                                  ...node,
-                                  data:
-                                    node.type === "agent"
-                                      ? { ...node.data, taskState: data.taskState ?? null }
-                                      : data,
-                                }
-                              : node,
-                          ),
-                        }))
-                      }
-                      onOpenSource={openFindingSource}
-                    />
-                  )}
-                  {edgeDetails && (
-                    <WorkspaceEdgeDetails
-                      edge={edgeDetails}
-                      nodes={nodes}
-                      onChange={(relationship) =>
-                        updateGraph(key, (current) => ({
-                          ...current,
-                          edges: current.edges.map((edge) =>
-                            edge.id === edgeDetails.id ? { ...edge, data: { relationship } } : edge,
-                          ),
-                        }))
-                      }
-                    />
-                  )}
-                </div>
-              )}
             </section>
           </>
         )}
@@ -839,7 +936,7 @@ export function Workspace({ children }: { children: ReactNode }) {
             aria-label={gt("Resize conversation")}
             aria-orientation="vertical"
             tabIndex={0}
-            className="w-1 shrink-0 cursor-col-resize bg-border hover:bg-primary"
+            className="hidden min-[1200px]:block w-1 shrink-0 cursor-col-resize bg-border hover:bg-primary"
             onKeyDown={(event) => {
               if (event.key === "ArrowLeft") setInspectorWidth(inspectorWidth + 32);
               if (event.key === "ArrowRight") setInspectorWidth(Math.max(320, inspectorWidth - 32));
@@ -862,13 +959,27 @@ export function Workspace({ children }: { children: ReactNode }) {
           className={
             enabled
               ? inspector
-                ? `flex min-w-0 flex-col overflow-hidden border-l ${expanded ? "flex-1" : "min-w-80"}`
+                ? `flex min-w-0 flex-col overflow-hidden border-l ${expanded ? "flex-1" : "min-w-80 max-w-[48%]"}`
                 : "hidden"
               : "flex min-w-0 flex-1 flex-col"
           }
         >
           {enabled && (
-            <div className="flex justify-end border-b p-1">
+            <div className="flex flex-wrap items-center justify-end gap-1 border-b p-1">
+              <Button
+                size="sm"
+                variant={inspectorTab === "conversation" ? "secondary" : "ghost"}
+                onClick={() => setInspectorTab("conversation")}
+              >
+                <T>Conversation</T>
+              </Button>
+              <Button
+                size="sm"
+                variant={inspectorTab === "properties" ? "secondary" : "ghost"}
+                onClick={() => setInspectorTab("properties")}
+              >
+                <T>Properties</T>
+              </Button>
               <Button size="sm" variant="ghost" onClick={() => setExpanded(!expanded)}>
                 <T>Expand / restore</T>
               </Button>
@@ -884,9 +995,130 @@ export function Workspace({ children }: { children: ReactNode }) {
               </Button>
             </div>
           )}
+          {enabled &&
+            inspector &&
+            inspectorTab === "properties" &&
+            (selectedNode || edgeDetails) && (
+              <div className="min-h-0 flex-1 overflow-auto p-4">
+                {selectedNode && (
+                  <WorkspaceNodeDetails
+                    key={selectedNode.id}
+                    node={nodes.find((node) => node.id === selectedNode.id) ?? selectedNode}
+                    onChange={(data) =>
+                      updateGraph(
+                        key,
+                        (current) => ({
+                          ...current,
+                          nodes: current.nodes.map((node) =>
+                            node.id === selectedNode.id
+                              ? {
+                                  ...node,
+                                  data:
+                                    node.type === "agent"
+                                      ? { ...node.data, taskState: data.taskState ?? null }
+                                      : data,
+                                }
+                              : node,
+                          ),
+                        }),
+                        true,
+                        true,
+                      )
+                    }
+                    onOpenSource={openFindingSource}
+                  />
+                )}
+                {selectedNode && (
+                  <div className="mt-6 flex flex-col gap-2 border-t pt-4">
+                    <label className="text-xs">
+                      <T>Connect to…</T>
+                      <select
+                        className="mt-2 w-full rounded border bg-background p-2"
+                        value={connectionTarget}
+                        onChange={(event) => setConnectionTarget(event.target.value)}
+                      >
+                        <option value="">{gt("Choose a node")}</option>
+                        {graph.nodes
+                          .filter((node) => node.id !== selectedNode.id && node.type !== "group")
+                          .map((node) => (
+                            <option key={node.id} value={node.id}>
+                              {node.data.title}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <select
+                      aria-label={gt("Relationship")}
+                      className="rounded border bg-background p-2 text-sm"
+                      value={connectionKind}
+                      onChange={(event) => setConnectionKind(event.target.value)}
+                    >
+                      {Object.entries(workspaceRelationshipLabels)
+                        .filter(([kind]) => kind !== "spawned" && kind !== "forked")
+                        .map(([kind, label]) => (
+                          <option key={kind} value={kind}>
+                            {m(label)}
+                          </option>
+                        ))}
+                    </select>
+                    <Button
+                      size="sm"
+                      disabled={
+                        !connectionTarget ||
+                        !graph.nodes.some((node) => node.id === connectionTarget)
+                      }
+                      onClick={() => {
+                        const relationship = connectionKind as NonNullable<
+                          WorkspaceEdge["data"]
+                        >["relationship"];
+                        updateGraph(key, (current) => ({
+                          ...current,
+                          edges: addEdge<WorkspaceEdge>(
+                            {
+                              id: randomUUID(),
+                              source: selectedNode.id,
+                              target: connectionTarget,
+                              data: { relationship },
+                            },
+                            current.edges,
+                          ),
+                        }));
+                        setConnectionTarget("");
+                      }}
+                    >
+                      <T>Connect</T>
+                    </Button>
+                    <p className="text-xs text-muted-foreground">
+                      <T>
+                        Connections organize information. They never send messages or run agents.
+                      </T>
+                    </p>
+                  </div>
+                )}
+                {edgeDetails && (
+                  <WorkspaceEdgeDetails
+                    edge={edgeDetails}
+                    nodes={nodes}
+                    onChange={(relationship) =>
+                      updateGraph(key, (current) => ({
+                        ...current,
+                        edges: current.edges.map((edge) =>
+                          edge.id === edgeDetails.id ? { ...edge, data: { relationship } } : edge,
+                        ),
+                      }))
+                    }
+                  />
+                )}
+              </div>
+            )}
+          {enabled && inspectorTab === "properties" && !selectedNode && !edgeDetails && (
+            <p className="p-4 text-sm text-muted-foreground">
+              <T>Select a node or connection to inspect its properties.</T>
+            </p>
+          )}
           {/* Chat's window-positioned controls must use this pane as their containing block. */}
           <div
-            className={`flex min-h-0 min-w-0 flex-1 [&>main]:h-full! [&>div]:h-full! ${enabled ? "relative isolate contain-layout" : ""}`}
+            className={`${enabled && inspectorTab === "properties" ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 [&>main]:h-full! [&>div]:h-full! ${enabled ? "relative isolate contain-layout" : ""}`}
           >
             <WorkspaceFindingContext value={enabled ? { pin: pinFinding, pinnedSources } : null}>
               {children}
