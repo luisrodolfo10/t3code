@@ -85,16 +85,13 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
   );
 });
 
-/** Overload covers both CPU and storage stalls, which share one title. */
-const titleGroup = (kind: HostPressureKind) => (kind === "io" ? "cpu" : kind);
-
 function machinesTitle(gt: GT, strained: ReadonlyArray<Strained>): string {
   const count = strained.length;
-  const groups = new Set(
-    strained.map((entry) => titleGroup(severeHostPressureKinds(entry.pressure)[0]!)),
-  );
+  const groups = new Set(strained.map((entry) => severeHostPressureKinds(entry.pressure)[0]!));
   if (groups.size > 1) return gt("{count} machines need attention", { count });
   switch ([...groups][0]!) {
+    case "io":
+      return gt("Storage is slowing work on {count} machines", { count });
     case "memory":
       return gt("Memory is slowing agents on {count} machines", { count });
     case "disk":
@@ -114,8 +111,11 @@ function kindTitle(gt: GT, kind: HostPressureKind, name: string | null): string 
       return name === null
         ? gt("Almost out of disk space")
         : gt("{name} is almost out of disk space", { name });
-    case "cpu":
     case "io":
+      return name === null
+        ? gt("Storage is slowing work")
+        : gt("Storage is slowing work on {name}", { name });
+    case "cpu":
       return name === null ? gt("Machine overloaded") : gt("{name} is overloaded", { name });
   }
 }

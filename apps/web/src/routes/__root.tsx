@@ -1,3 +1,4 @@
+import { useWorkspaceStore } from "../components/workspace/workspaceStore";
 import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
@@ -155,6 +156,7 @@ function RootRouteView() {
 }
 
 function RootRouteBranch() {
+  const visualWorkspace = useWorkspaceStore((state) => state.enabled);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
@@ -218,7 +220,7 @@ function RootRouteBranch() {
   const appShell = (
     <CommandPalette>
       {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
-      <AppSidebarLayout showSidebar={!isWelcome}>
+      <AppSidebarLayout showSidebar={!isWelcome && !visualWorkspace}>
         <Outlet />
       </AppSidebarLayout>
     </CommandPalette>

@@ -1,3 +1,4 @@
+import { PinWorkspaceFindingButton } from "../workspace/PinWorkspaceFindingButton";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import { MessageId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
@@ -231,6 +232,13 @@ function AssistantMessageMeta({
         showCopyButton={showCopyButton}
         streaming={copyStreaming}
       />
+      {!message.streaming && !copyStreaming && (
+        <PinWorkspaceFindingButton
+          text={message.text}
+          messageId={message.id}
+          threadRef={ctx.threadRef}
+        />
+      )}
       {projectedItem?.item.type === "assistant_message" ? (
         <AssistantForkButton projectedItem={projectedItem} />
       ) : null}
