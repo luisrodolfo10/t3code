@@ -39,6 +39,8 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
 
       - name: Install Linux packaging dependencies
         if: runner.os == 'Linux'
@@ -50,6 +52,8 @@ jobs:
         run: rustup target add ${{ matrix.rust-target }}
 
       - name: Package desktop app
+        # The cached Vite+ path on Windows is exported by the Bash setup step.
+        shell: bash
         run: vp run dist:desktop:artifact --platform ${{ matrix.platform }} --target ${{ matrix.target }} --arch x64 --output-dir release/workspace
 
       - name: Upload installers
