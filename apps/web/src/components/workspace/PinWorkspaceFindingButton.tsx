@@ -24,7 +24,7 @@ export function PinWorkspaceFindingButton({
       `${threadRef?.environmentId}:${threadRef?.threadId}:${messageId}`,
     ) ?? false;
   if (!workspace || !threadRef || !text.trim()) return null;
-  const label = pinned ? gt("Finding pinned") : gt("Pin finding to workspace");
+  const label = pinned ? gt`Finding pinned` : gt`Pin finding to workspace`;
   function pinResponse() {
     if (!threadRef || !workspace) return;
     const source = [

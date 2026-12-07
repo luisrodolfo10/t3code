@@ -32,7 +32,7 @@ export function WorkspaceNodeDetails({
         <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
           <T>Title</T>
           <Input
-            aria-label={gt("Node title")}
+            aria-label={gt`Node title`}
             value={node.data.title}
             onChange={(event) => onChange({ ...node.data, title: event.target.value })}
           />
@@ -46,11 +46,11 @@ export function WorkspaceNodeDetails({
             onChange({ ...node.data, taskState: value === "none" ? null : value })
           }
         >
-          <SelectTrigger size="sm" aria-label={gt("Task state")}>
+          <SelectTrigger size="sm" aria-label={gt`Task state`}>
             <SelectValue>
               {node.data.taskState
                 ? m(workspaceTaskLabels[node.data.taskState])
-                : gt("No task state")}
+                : gt`No task state`}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup>
@@ -72,7 +72,7 @@ export function WorkspaceNodeDetails({
           </summary>
           <div className="mt-2">
             <Textarea
-              aria-label={gt("Markdown note")}
+              aria-label={gt`Markdown note`}
               value={node.data.text}
               onChange={(event) => onChange({ ...node.data, text: event.target.value })}
             />
@@ -154,7 +154,7 @@ export function WorkspaceEdgeDetails({
             if (value) onChange(value);
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt("Relationship type")}>
+          <SelectTrigger size="sm" aria-label={gt`Relationship type`}>
             <SelectValue>{m(workspaceRelationshipLabels[relationship])}</SelectValue>
           </SelectTrigger>
           <SelectPopup>

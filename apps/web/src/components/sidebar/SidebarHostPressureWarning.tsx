@@ -147,7 +147,7 @@ function machinesTitle(gt: GT, strained: ReadonlyArray<Strained>): string {
   if (groups.size > 1) return gt`${{ count }} machines need attention`;
   switch ([...groups][0]!) {
     case "io":
-      return gt("Storage is slowing work on {count} machines", { count });
+      return gt`Storage is slowing work on ${{ count }} machines`;
     case "memory":
       return gt`${{ count }} machines are low on memory`;
     case "disk":
@@ -167,8 +167,8 @@ function kindTitle(gt: GT, kind: HostPressureKind, name: string | null): string 
         : gt`${{ name }} is almost out of disk space`;
     case "io":
       return name === null
-        ? gt("Storage is slowing work")
-        : gt("Storage is slowing work on {name}", { name });
+        ? gt`Storage is slowing work`
+        : gt`Storage is slowing work on ${{ name }}`;
     case "cpu":
       return name === null ? gt`Machine overloaded` : gt`${{ name }} is overloaded`;
   }

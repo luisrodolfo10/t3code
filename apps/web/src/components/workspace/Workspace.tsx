@@ -46,7 +46,7 @@ import {
   type ReactFlowInstance,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { T, useGT, useMessages } from "gt-react";
+import { T, part, plural, useGT, useMessages } from "gt-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import ChatMarkdown from "../ChatMarkdown";
@@ -154,22 +154,13 @@ function WorkspaceCard({ id, data, type, selected }: NodeProps<WorkspaceNode>) {
               }}
             >
               {data.childrenCollapsed
-                ? gt(
-                    "{count, plural, one {Show child thread} other {Show {count} child threads}}",
-                    { count: data.childCount ?? 0 },
-                  )
-                : gt(
-                    "{count, plural, one {Hide child thread} other {Hide {count} child threads}}",
-                    { count: data.childCount ?? 0 },
-                  )}
+                ? gt`${plural({ count: data.childCount ?? 0 }, { one: part`Show child thread`, other: part`Show ${{ count: data.childCount ?? 0 }} child threads` })}`
+                : gt`${plural({ count: data.childCount ?? 0 }, { one: part`Hide child thread`, other: part`Hide ${{ count: data.childCount ?? 0 }} child threads` })}`}
             </Button>
           )}
           {(data.nativeSubagents ?? 0) > 0 && (
             <span className="text-xs text-muted-foreground">
-              {gt("Provider subagents: {count} · {active} active", {
-                count: data.nativeSubagents ?? 0,
-                active: data.nativeSubagentsActive ?? 0,
-              })}
+              {gt`Provider subagents: ${{ count: data.nativeSubagents ?? 0 }} · ${{ active: data.nativeSubagentsActive ?? 0 }} active`}
             </span>
           )}
         </div>
@@ -223,9 +214,9 @@ export function Workspace({ children }: { children: ReactNode }) {
   const renameWorkspace = useWorkspaceStore((state) => state.renameWorkspace);
   const deleteWorkspace = useWorkspaceStore((state) => state.deleteWorkspace);
   const key = activeByProject[scopeKey] ?? scopeKey;
-  const workspaceTitle = workspaces[key]?.title ?? gt("Main workspace");
+  const workspaceTitle = workspaces[key]?.title ?? gt`Main workspace`;
   const workspaceList = [
-    { id: scopeKey, title: workspaces[scopeKey]?.title ?? gt("Main workspace") },
+    { id: scopeKey, title: workspaces[scopeKey]?.title ?? gt`Main workspace` },
     ...Object.entries(workspaces)
       .filter(([id, item]) => id !== scopeKey && item.projectKey === scopeKey)
       .map(([id, item]) => ({ id, title: item.title })),
@@ -264,7 +255,7 @@ export function Workspace({ children }: { children: ReactNode }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reframes the selected card after the external React Flow viewport changes size
   useEffect(() => {
     if (!enabled || !inspector || !flow || !selected) return;
-    const element = document.querySelector('[aria-label="' + gt("Research canvas") + '"]');
+    const element = document.querySelector('[aria-label="' + gt`Research canvas` + '"]');
     if (!element) return;
     let frame = 0;
     const release = observeResize(element, () => {
@@ -343,10 +334,10 @@ export function Workspace({ children }: { children: ReactNode }) {
             nativeSubagentsActive: native.filter((child) => child.active).length,
             text: thread.source.latestVisibleMessage?.text.slice(0, 180) ?? "",
             status: thread.hasPendingApprovals
-              ? gt("Approval required")
+              ? gt`Approval required`
               : thread.hasPendingUserInput
-                ? gt("Input required")
-                : (thread.runtime?.status ?? gt("Ready")),
+                ? gt`Input required`
+                : (thread.runtime?.status ?? gt`Ready`),
             model: thread.modelSelection.model,
             repository: thread.worktreePath ?? project?.workspaceRoot ?? "",
             activity: new Date(thread.updatedAt).toLocaleString(),
@@ -371,7 +362,7 @@ export function Workspace({ children }: { children: ReactNode }) {
         .split("\n")
         .find((line) => line.trim())
         ?.replace(/^#+\s*/, "")
-        .slice(0, 80) ?? gt("Pinned finding");
+        .slice(0, 80) ?? gt`Pinned finding`;
     const pinned = pinWorkspaceFinding(current, randomUUID(), title, finding);
     if (pinned.graph !== current) save(key, pinned.graph);
     setSelectedEdge(null);
@@ -388,12 +379,7 @@ export function Workspace({ children }: { children: ReactNode }) {
     setInspector(true);
   }
   /** Places a reference or note at the current canvas viewport. */
-  function addNode(
-    type: "note" | "agent",
-    threadKey?: string,
-    title = gt("Untitled note"),
-    draftId?: string,
-  ) {
+  function addNode(type: "note" | "agent", threadKey?: string, title?: string, draftId?: string) {
     const existing = draftId ? graph.nodes.find((node) => node.data.draftId === draftId) : null;
     if (existing) {
       setSelected(existing.id);
@@ -425,7 +411,7 @@ export function Workspace({ children }: { children: ReactNode }) {
           position,
           selected: true,
           data: {
-            title,
+            title: title ?? gt`Untitled note`,
             text: "",
             ...(threadKey ? { threadKey } : {}),
             ...(draftId ? { draftId } : {}),
@@ -472,7 +458,7 @@ export function Workspace({ children }: { children: ReactNode }) {
         width: Math.max(...members.map((node) => node.position.x)) - x + 288,
         height: Math.max(...members.map((node) => node.position.y)) - y + 250,
       },
-      data: { title: gt("Research direction"), text: "" },
+      data: { title: gt`Research direction`, text: "" },
     };
     save(key, {
       ...graph,
@@ -551,7 +537,7 @@ export function Workspace({ children }: { children: ReactNode }) {
                 <T>Projects</T>
               </span>
               <select
-                aria-label={gt("Projects")}
+                aria-label={gt`Projects`}
                 className="rounded border bg-background px-2 py-1.5 text-sm"
                 value={scopeKey}
                 onChange={(event) => {
@@ -575,9 +561,9 @@ export function Workspace({ children }: { children: ReactNode }) {
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={gt("Create workspace")}
+                  aria-label={gt`Create workspace`}
                   onClick={() => {
-                    createWorkspace(scopeKey, randomUUID(), gt("Untitled workspace"));
+                    createWorkspace(scopeKey, randomUUID(), gt`Untitled workspace`);
                     setSelected(null);
                     setManagingWorkspace(true);
                     setDeletePending(false);
@@ -619,7 +605,7 @@ export function Workspace({ children }: { children: ReactNode }) {
               {managingWorkspace && (
                 <div className="flex flex-col gap-2 border-y py-3">
                   <Input
-                    aria-label={gt("Workspace name")}
+                    aria-label={gt`Workspace name`}
                     value={workspaceTitle}
                     onChange={(event) => renameWorkspace(scopeKey, key, event.target.value)}
                   />
@@ -646,8 +632,8 @@ export function Workspace({ children }: { children: ReactNode }) {
                 <T>Conversations</T>
               </div>
               <Input
-                aria-label={gt("Search workspace")}
-                placeholder={gt("Search workspace")}
+                aria-label={gt`Search workspace`}
+                placeholder={gt`Search workspace`}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
@@ -693,12 +679,12 @@ export function Workspace({ children }: { children: ReactNode }) {
                   <span className="truncate">{thread.title}</span>
                   <span className="text-xs text-warning">
                     {thread.hasPendingApprovals
-                      ? gt("Approval required")
+                      ? gt`Approval required`
                       : thread.hasPendingUserInput
-                        ? gt("Input required")
+                        ? gt`Input required`
                         : thread.runtime?.status === "failed"
-                          ? gt("Failed")
-                          : gt("Unread response")}
+                          ? gt`Failed`
+                          : gt`Unread response`}
                   </span>
                 </Button>
               ))}
@@ -738,7 +724,7 @@ export function Workspace({ children }: { children: ReactNode }) {
             </nav>
             <section
               className="relative min-w-0 flex-1 bg-background"
-              aria-label={gt("Research canvas")}
+              aria-label={gt`Research canvas`}
             >
               <div className="absolute inset-x-4 top-4 z-10 flex flex-wrap items-center gap-1 rounded-lg border bg-card p-1.5 shadow-sm">
                 <Button
@@ -755,7 +741,7 @@ export function Workspace({ children }: { children: ReactNode }) {
                         addNode(
                           "agent",
                           `${project.environmentId}:${created.threadId}`,
-                          gt("New thread"),
+                          gt`New thread`,
                           created.draftId,
                         );
                       setInspector(true);
@@ -933,7 +919,7 @@ export function Workspace({ children }: { children: ReactNode }) {
         {enabled && inspector && !expanded && (
           <div
             role="separator"
-            aria-label={gt("Resize conversation")}
+            aria-label={gt`Resize conversation`}
             aria-orientation="vertical"
             tabIndex={0}
             className="hidden min-[1200px]:block w-1 shrink-0 cursor-col-resize bg-border hover:bg-primary"
@@ -1037,7 +1023,7 @@ export function Workspace({ children }: { children: ReactNode }) {
                         value={connectionTarget}
                         onChange={(event) => setConnectionTarget(event.target.value)}
                       >
-                        <option value="">{gt("Choose a node")}</option>
+                        <option value="">{gt`Choose a node`}</option>
                         {graph.nodes
                           .filter((node) => node.id !== selectedNode.id && node.type !== "group")
                           .map((node) => (
@@ -1048,7 +1034,7 @@ export function Workspace({ children }: { children: ReactNode }) {
                       </select>
                     </label>
                     <select
-                      aria-label={gt("Relationship")}
+                      aria-label={gt`Relationship`}
                       className="rounded border bg-background p-2 text-sm"
                       value={connectionKind}
                       onChange={(event) => setConnectionKind(event.target.value)}
